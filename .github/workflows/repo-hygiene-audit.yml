@@ -1,0 +1,235 @@
+name: Repo Hygiene Audit
+
+on:
+  workflow_call:
+    inputs:
+      owner:
+        description: "GitHub user or organization login to audit"
+        required: true
+        type: string
+      include-private:
+        description: "Include private repositories (only set true when called from a private repo)"
+        required: false
+        type: boolean
+        default: false
+      apply:
+        description: "Auto-remediate drifted API settings (vulnerability-alerts, automated-security-fixes, delete_branch_on_merge)"
+        required: false
+        type: boolean
+        default: false
+      fail-on-drift:
+        description: "Exit non-zero if any hygiene drift is detected"
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      audit_token:
+        description: "Token with repo administration/read access across target repositories"
+        required: false
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Auto-remediate drifted API settings (requires REPO_HYGIENE_TOKEN)"
+        required: false
+        type: boolean
+        default: false
+  schedule:
+    # Weekly on Mondays at 13:00 UTC (08:00/09:00 ET) for public SlateLabs repos
+    - cron: "0 13 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Audit repository hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check repository hygiene drift
+        env:
+          AUDIT_TOKEN: ${{ secrets.audit_token || secrets.REPO_HYGIENE_TOKEN || '' }}
+          FALLBACK_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_OWNER: ${{ inputs.owner || github.repository_owner }}
+          INCLUDE_PRIVATE: ${{ inputs.include-private || false }}
+          APPLY_FIXES: ${{ inputs.apply || false }}
+          FAIL_ON_DRIFT: ${{ inputs.fail-on-drift || false }}
+          CALLER_REPO_PRIVATE: ${{ github.event.repository.private }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ "$INCLUDE_PRIVATE" == "true" && "$CALLER_REPO_PRIVATE" != "true" ]]; then
+            echo "::error::Refusing to audit private repositories from a public repository workflow (would expose private repo names in logs)."
+            exit 1
+          fi
+
+          if [[ "$INCLUDE_PRIVATE" == "true" && -z "$AUDIT_TOKEN" ]]; then
+            {
+              echo "## Repo Hygiene Audit (${TARGET_OWNER})"
+              echo ""
+              echo "> **Skipped:** \`REPO_HYGIENE_TOKEN\` secret is not configured yet."
+              echo "> Add a GitHub token with \`repo\` scope to this private repo's Actions secrets to enable automated cross-repo hygiene checks:"
+              echo ">"
+              echo "> \`\`\`bash"
+              echo "> gh secret set REPO_HYGIENE_TOKEN -R ${GITHUB_REPOSITORY}"
+              echo "> \`\`\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::REPO_HYGIENE_TOKEN is not set; skipping private cross-repo hygiene audit."
+            exit 0
+          fi
+
+          export GH_TOKEN="${AUDIT_TOKEN:-$FALLBACK_TOKEN}"
+
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+
+          owner = os.environ["TARGET_OWNER"]
+          include_private = os.environ["INCLUDE_PRIVATE"].lower() == "true"
+          apply_fixes = os.environ["APPLY_FIXES"].lower() == "true"
+          fail_on_drift = os.environ["FAIL_ON_DRIFT"].lower() == "true"
+          has_custom_token = bool(os.environ.get("AUDIT_TOKEN"))
+
+          def gh_api(method, path, payload=None):
+              cmd = ["gh", "api", "-X", method, path]
+              inp = None
+              if payload is not None:
+                  cmd.extend(["--input", "-"])
+                  inp = json.dumps(payload)
+              r = subprocess.run(cmd, input=inp, capture_output=True, text=True)
+              return r.returncode, r.stdout, r.stderr
+
+          def gh_paginate(path):
+              r = subprocess.run(["gh", "api", "--paginate", path], capture_output=True, text=True)
+              if r.returncode != 0:
+                  raise RuntimeError(f"GET {path} failed: {r.stderr.strip()}")
+              txt = r.stdout.strip()
+              if not txt:
+                  return []
+              if txt.startswith("["):
+                  return json.loads(txt.replace("][", ","))
+              return json.loads(txt)
+
+          # Discover repositories for org or user
+          rc, out, _ = gh_api("GET", f"users/{owner}")
+          if rc != 0:
+              raise SystemExit(f"Could not look up owner {owner}")
+          owner_type = json.loads(out).get("type", "User")
+
+          if owner_type == "Organization":
+              repos = gh_paginate(f"orgs/{owner}/repos?per_page=100&type=sources")
+          elif include_private and has_custom_token:
+              repos = gh_paginate("user/repos?per_page=100&affiliation=owner")
+              repos = [r for r in repos if r["owner"]["login"].lower() == owner.lower()]
+          else:
+              repos = gh_paginate(f"users/{owner}/repos?per_page=100&type=owner")
+
+          active = [
+              r for r in repos
+              if not r.get("archived") and not r.get("fork") and (include_private or not r.get("private"))
+              and r.get("size", 0) > 0
+          ]
+          active.sort(key=lambda r: r["name"].lower())
+
+          MANIFESTS = {"package.json", "pyproject.toml", "requirements.txt", "Dockerfile", "Cargo.toml", "go.mod", "composer.json"}
+
+          rows = []
+          drift_count = 0
+          fixed_count = 0
+
+          for r in active:
+              full = r["full_name"]
+              branch = r.get("default_branch") or "main"
+              issues = []
+              fixed = []
+
+              # 1. delete_branch_on_merge (only returned reliably when token has admin/push)
+              del_on_merge = r.get("delete_branch_on_merge")
+              if del_on_merge is False:
+                  if apply_fixes and has_custom_token:
+                      rc, _, _ = gh_api("PATCH", f"repos/{full}", {"delete_branch_on_merge": True})
+                      if rc == 0:
+                          fixed.append("delete_branch_on_merge")
+                          fixed_count += 1
+                      else:
+                          issues.append("delete_branch_on_merge=off")
+                  else:
+                      issues.append("delete_branch_on_merge=off")
+
+              # 2. vulnerability-alerts (204 = enabled, 404 = disabled, 403 = no permission)
+              rc_va, _, _ = gh_api("GET", f"repos/{full}/vulnerability-alerts")
+              if rc_va != 0 and has_custom_token:
+                  if apply_fixes:
+                      rc_put, _, _ = gh_api("PUT", f"repos/{full}/vulnerability-alerts")
+                      if rc_put == 0:
+                          fixed.append("vulnerability-alerts")
+                          fixed_count += 1
+                      else:
+                          issues.append("vulnerability-alerts=off")
+                  else:
+                      issues.append("vulnerability-alerts=off")
+
+              # 3. automated-security-fixes
+              if has_custom_token:
+                  rc_asf, out_asf, _ = gh_api("GET", f"repos/{full}/automated-security-fixes")
+                  asf_on = rc_asf == 0 and json.loads(out_asf).get("enabled") is True
+                  if not asf_on:
+                      if apply_fixes:
+                          rc_put, _, _ = gh_api("PUT", f"repos/{full}/automated-security-fixes")
+                          if rc_put == 0:
+                              fixed.append("automated-security-fixes")
+                              fixed_count += 1
+                          else:
+                              issues.append("automated-security-fixes=off")
+                      else:
+                          issues.append("automated-security-fixes=off")
+
+              # 4. dependabot.yml presence for repos with manifests
+              rc_root, out_root, _ = gh_api("GET", f"repos/{full}/contents?ref={branch}")
+              root_names = {x["name"] for x in json.loads(out_root)} if rc_root == 0 else set()
+              has_manifest = bool(root_names & MANIFESTS) or any(n.endswith(".csproj") for n in root_names)
+
+              rc_gh, out_gh, _ = gh_api("GET", f"repos/{full}/contents/.github?ref={branch}")
+              gh_names = {x["name"] for x in json.loads(out_gh)} if rc_gh == 0 else set()
+              has_dep = ("dependabot.yml" in gh_names) or ("dependabot.yaml" in gh_names)
+              if has_manifest and not has_dep:
+                  issues.append("missing dependabot.yml")
+
+              # 5. auto-merge workflow if workflows exist
+              if "workflows" in gh_names:
+                  rc_wf, out_wf, _ = gh_api("GET", f"repos/{full}/contents/.github/workflows?ref={branch}")
+                  wf_names = {x["name"] for x in json.loads(out_wf)} if rc_wf == 0 else set()
+                  has_am_wf = any("dependabot-auto-merge" in w for w in wf_names)
+                  if not has_am_wf and has_dep:
+                      issues.append("missing dependabot-auto-merge workflow")
+
+              if issues:
+                  drift_count += 1
+              status = "OK" if not issues else ", ".join(issues)
+              if fixed:
+                  status = (status + " | " if issues else "") + "auto-fixed: " + ", ".join(fixed)
+              rows.append((r["name"], "private" if r.get("private") else "public", status))
+
+          summary_lines = [
+              f"## Repo Hygiene Audit (`{owner}`)",
+              "",
+              f"- Repositories checked: **{len(active)}**",
+              f"- Drift detected: **{drift_count}**",
+              f"- Auto-remediated settings: **{fixed_count}**",
+              "",
+              "| Repository | Visibility | Status |",
+              "| --- | --- | --- |",
+          ]
+          for name, vis, st in rows:
+              summary_lines.append(f"| `{name}` | {vis} | {st} |")
+
+          summary_text = "\n".join(summary_lines) + "\n"
+          print(summary_text)
+          step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if step_summary:
+              with open(step_summary, "a") as f:
+                  f.write(summary_text)
+
+          if drift_count > 0 and fail_on_drift:
+              sys.exit(1)
+          PY
