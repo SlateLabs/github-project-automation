@@ -53,7 +53,7 @@ jobs:
       feedback_no_progress: ${{ steps.feedback-progress.outputs.no_progress }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Validate stage agent credentials
         env:

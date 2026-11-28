@@ -48,7 +48,7 @@ jobs:
       feedback_body: ${{ steps.parse-agent-review.outputs.feedback_body }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Validate agent review credentials
         env:
