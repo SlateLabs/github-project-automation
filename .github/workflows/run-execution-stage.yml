@@ -31,8 +31,6 @@ on:
         type: string
         default: ''
     secrets:
-      github_token:
-        required: true
       openai_api_key:
         required: true
       orchestration_app_private_key:
@@ -82,7 +80,7 @@ jobs:
         uses: ./.github/actions/scaffold-execution
         with:
           issue_number: ${{ inputs.issue_number }}
-          github_token: ${{ steps.execution-app-token.outputs.token || secrets.github_token }}
+          github_token: ${{ steps.execution-app-token.outputs.token || secrets.GITHUB_TOKEN }}
           run_key: ${{ inputs.run_key }}
           actor: ${{ inputs.actor }}
           create_pr: 'false'
@@ -91,7 +89,7 @@ jobs:
         if: inputs.feedback_source != ''
         id: feedback-loop-context
         env:
-          GH_TOKEN: ${{ steps.execution-app-token.outputs.token || secrets.github_token }}
+          GH_TOKEN: ${{ steps.execution-app-token.outputs.token || secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
         shell: bash
         run: |
@@ -106,7 +104,7 @@ jobs:
       - name: Load implementation plan source for execution
         id: execution-plan-source
         env:
-          GH_TOKEN: ${{ secrets.github_token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
         shell: bash
         run: |
@@ -127,7 +125,7 @@ jobs:
       - name: Check out execution branch
         env:
           BRANCH_NAME: ${{ steps.scaffold-execution.outputs.branch_name }}
-          GH_TOKEN: ${{ steps.execution-app-token.outputs.token || secrets.github_token }}
+          GH_TOKEN: ${{ steps.execution-app-token.outputs.token || secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -176,7 +174,7 @@ jobs:
         env:
           BRANCH_NAME: ${{ steps.scaffold-execution.outputs.branch_name }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
-          GH_TOKEN: ${{ steps.execution-app-token.outputs.token || secrets.github_token }}
+          GH_TOKEN: ${{ steps.execution-app-token.outputs.token || secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -200,7 +198,7 @@ jobs:
         uses: ./.github/actions/scaffold-execution
         with:
           issue_number: ${{ inputs.issue_number }}
-          github_token: ${{ steps.execution-app-token.outputs.token || secrets.github_token }}
+          github_token: ${{ steps.execution-app-token.outputs.token || secrets.GITHUB_TOKEN }}
           run_key: ${{ inputs.run_key }}
           actor: ${{ inputs.actor }}
           create_pr: 'true'
@@ -208,7 +206,7 @@ jobs:
       - name: Mark PR ready for review
         if: steps.execution-pr.outputs.pr_number != ''
         env:
-          GH_TOKEN: ${{ steps.execution-app-token.outputs.token || secrets.github_token }}
+          GH_TOKEN: ${{ steps.execution-app-token.outputs.token || secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ steps.execution-pr.outputs.pr_number }}
         shell: bash
         run: |
@@ -221,7 +219,7 @@ jobs:
       - name: Load post-execution PR state
         id: post-execution-pr-state
         env:
-          GH_TOKEN: ${{ steps.execution-app-token.outputs.token || secrets.github_token }}
+          GH_TOKEN: ${{ steps.execution-app-token.outputs.token || secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
         shell: bash
         run: |

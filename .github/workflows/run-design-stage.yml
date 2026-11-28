@@ -22,8 +22,6 @@ on:
         required: true
         type: string
     secrets:
-      github_token:
-        required: true
       openai_api_key:
         required: true
       anthropic_api_key:
@@ -71,14 +69,14 @@ jobs:
         uses: ./.github/actions/scaffold-design-discussion
         with:
           issue_number: ${{ inputs.issue_number }}
-          github_token: ${{ secrets.github_token }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
           run_key: ${{ inputs.run_key }}
           actor: ${{ inputs.actor }}
 
       - name: Load design discussion context
         id: design-context
         env:
-          GH_TOKEN: ${{ secrets.github_token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DISCUSSION_NUMBER: ${{ steps.scaffold-discussion.outputs.discussion_number }}
         shell: bash
         run: |
@@ -172,7 +170,7 @@ jobs:
         uses: anthropics/claude-code-action@v1
         with:
           anthropic_api_key: ${{ secrets.anthropic_api_key }}
-          github_token: ${{ secrets.github_token }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
           prompt: ${{ steps.design-review-prompt.outputs.prompt }}
           show_full_output: ${{ vars.ORCHESTRATION_CLAUDE_SHOW_FULL_OUTPUT == 'true' }}
           claude_args: >-

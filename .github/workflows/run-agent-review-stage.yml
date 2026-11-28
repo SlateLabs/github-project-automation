@@ -19,8 +19,6 @@ on:
         required: true
         type: string
     secrets:
-      github_token:
-        required: true
       openai_api_key:
         required: true
     outputs:
@@ -61,7 +59,7 @@ jobs:
       - name: Load agent review PR context
         id: agent-review-context
         env:
-          GH_TOKEN: ${{ secrets.github_token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
         shell: bash
         run: |
@@ -210,7 +208,7 @@ jobs:
 
       - name: Publish agent review summary
         env:
-          GH_TOKEN: ${{ secrets.github_token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           RUN_KEY: ${{ inputs.run_key }}
           ACTOR: ${{ inputs.actor }}
@@ -235,7 +233,7 @@ jobs:
       - name: Publish review-ready summary
         if: steps.parse-agent-review.outputs.disposition == 'operator-review-required'
         env:
-          GH_TOKEN: ${{ secrets.github_token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           RUN_KEY: ${{ inputs.run_key }}
           ACTOR: ${{ inputs.actor }}
@@ -257,7 +255,7 @@ jobs:
       - name: Auto-approve PR review
         if: steps.parse-agent-review.outputs.disposition == 'auto-approve'
         env:
-          GH_TOKEN: ${{ secrets.github_token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ steps.agent-review-context.outputs.pr_number }}
           SUMMARY: ${{ steps.parse-agent-review.outputs.summary }}
         shell: bash

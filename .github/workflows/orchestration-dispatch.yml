@@ -499,8 +499,6 @@ jobs:
     with:
       issue_number: ${{ needs.intake.outputs.issue_number }}
       issue_body: ${{ needs.intake.outputs.issue_body }}
-    secrets:
-      github_token: ${{ secrets.GITHUB_TOKEN }}
 
   stage_design:
     needs: intake
@@ -514,7 +512,6 @@ jobs:
       actor: ${{ needs.intake.outputs.actor }}
       orchestration_app_id: ${{ vars.ORCHESTRATION_APP_ID }}
     secrets:
-      github_token: ${{ secrets.GITHUB_TOKEN }}
       openai_api_key: ${{ secrets.OPENAI_API_KEY }}
       anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
       orchestration_app_private_key: ${{ secrets.ORCHESTRATION_APP_PRIVATE_KEY }}
@@ -530,7 +527,6 @@ jobs:
       run_key: ${{ needs.intake.outputs.run_key }}
       actor: ${{ needs.intake.outputs.actor }}
     secrets:
-      github_token: ${{ secrets.GITHUB_TOKEN }}
       openai_api_key: ${{ secrets.OPENAI_API_KEY }}
 
   stage_execution:
@@ -547,7 +543,6 @@ jobs:
       feedback_source: ${{ needs.intake.outputs.feedback_source }}
       feedback_body: ${{ needs.intake.outputs.feedback_body }}
     secrets:
-      github_token: ${{ secrets.GITHUB_TOKEN }}
       openai_api_key: ${{ secrets.OPENAI_API_KEY }}
       orchestration_app_private_key: ${{ secrets.ORCHESTRATION_APP_PRIVATE_KEY }}
 
@@ -562,7 +557,6 @@ jobs:
       run_key: ${{ needs.intake.outputs.run_key }}
       actor: ${{ needs.intake.outputs.actor }}
     secrets:
-      github_token: ${{ secrets.GITHUB_TOKEN }}
       openai_api_key: ${{ secrets.OPENAI_API_KEY }}
 
   stage_closeout_prepare:
@@ -574,8 +568,6 @@ jobs:
       issue_body: ${{ needs.intake.outputs.issue_body }}
       run_key: ${{ needs.intake.outputs.run_key }}
       actor: ${{ needs.intake.outputs.actor }}
-    secrets:
-      github_token: ${{ secrets.GITHUB_TOKEN }}
 
   # ── gate ────────────────────────────────────────────────────────────
   # Create artifacts, evaluate gates, and record stage advancement.
@@ -820,7 +812,6 @@ jobs:
       actor: ${{ needs.intake.outputs.actor }}
       orchestration_app_id: ${{ vars.ORCHESTRATION_APP_ID }}
     secrets:
-      github_token: ${{ secrets.GITHUB_TOKEN }}
       openai_api_key: ${{ secrets.OPENAI_API_KEY }}
       orchestration_app_private_key: ${{ secrets.ORCHESTRATION_APP_PRIVATE_KEY }}
 
@@ -832,8 +823,6 @@ jobs:
       issue_number: ${{ needs.intake.outputs.issue_number }}
       run_key: ${{ needs.intake.outputs.run_key }}
       actor: ${{ needs.intake.outputs.actor }}
-    secrets:
-      github_token: ${{ secrets.GITHUB_TOKEN }}
 
   # ── handoff ─────────────────────────────────────────────────────────
   # Queue the next stage when the current one completes successfully.

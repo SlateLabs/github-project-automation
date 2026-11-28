@@ -12,9 +12,6 @@ on:
       actor:
         required: true
         type: string
-    secrets:
-      github_token:
-        required: true
 
 permissions:
   issues: write
@@ -30,6 +27,6 @@ jobs:
         uses: ./.github/actions/capture-follow-ups
         with:
           issue_number: ${{ inputs.issue_number }}
-          github_token: ${{ secrets.github_token }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
           run_key: ${{ inputs.run_key }}
           actor: ${{ inputs.actor }}

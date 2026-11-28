@@ -15,9 +15,6 @@ on:
       actor:
         required: true
         type: string
-    secrets:
-      github_token:
-        required: true
 
 permissions:
   issues: write
@@ -36,6 +33,6 @@ jobs:
         with:
           issue_number: ${{ inputs.issue_number }}
           issue_body: ${{ inputs.issue_body }}
-          github_token: ${{ secrets.github_token }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
           run_key: ${{ inputs.run_key }}
           actor: ${{ inputs.actor }}

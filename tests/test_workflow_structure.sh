@@ -37,13 +37,33 @@ echo ""
 echo "1. Workflow parses as YAML"
 
 if python3 - <<'PY' >/dev/null 2>&1
-import pathlib, yaml
-yaml.safe_load(pathlib.Path(".github/workflows/orchestration-dispatch.yml").read_text())
+import pathlib, sys, yaml
+
+workflows = {
+    p.as_posix(): yaml.safe_load(p.read_text())
+    for p in sorted(pathlib.Path(".github/workflows").glob("*.yml"))
+}
+for path, data in workflows.items():
+    on_block = data.get(True) or data.get("on") or {}
+    if isinstance(on_block, dict) and "workflow_call" in on_block:
+        secrets = (on_block["workflow_call"] or {}).get("secrets") or {}
+        for name in secrets:
+            if name.lower().startswith("github_"):
+                sys.exit(f"{path}: reserved workflow_call secret {name!r}")
+    for job in (data.get("jobs") or {}).values():
+        uses = job.get("uses") if isinstance(job, dict) else None
+        if isinstance(uses, str) and uses.startswith("./.github/workflows/"):
+            callee = workflows[uses[2:]]
+            callee_on = callee.get(True) or callee.get("on") or {}
+            declared = set(((callee_on.get("workflow_call") or {}).get("secrets") or {}).keys())
+            passed = job.get("secrets")
+            if isinstance(passed, dict) and not set(passed.keys()).issubset(declared):
+                sys.exit(f"{path}: passes undeclared secrets to {uses}")
 PY
 then
-  check "workflow YAML parses successfully" "pass"
+  check "workflow YAML parses and reusable secrets are valid" "pass"
 else
-  check "workflow YAML parses successfully" "fail"
+  check "workflow YAML parses and reusable secrets are valid" "fail"
 fi
 
 echo ""

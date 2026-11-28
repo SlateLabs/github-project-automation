@@ -19,8 +19,6 @@ on:
         required: true
         type: string
     secrets:
-      github_token:
-        required: true
       openai_api_key:
         required: true
 
@@ -48,14 +46,14 @@ jobs:
         uses: ./.github/actions/scaffold-impl-plan
         with:
           issue_number: ${{ inputs.issue_number }}
-          github_token: ${{ secrets.github_token }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
           run_key: ${{ inputs.run_key }}
           actor: ${{ inputs.actor }}
 
       - name: Load implementation plan context
         id: plan-context
         env:
-          GH_TOKEN: ${{ secrets.github_token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
         shell: bash
         run: |
@@ -89,7 +87,7 @@ jobs:
       - name: Load design discussion source for plan
         id: plan-design-source
         env:
-          GH_TOKEN: ${{ secrets.github_token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
         shell: bash
         run: |
@@ -152,7 +150,7 @@ jobs:
 
       - name: Apply Codex implementation plan
         env:
-          GH_TOKEN: ${{ secrets.github_token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           COMMENT_ID: ${{ steps.plan-context.outputs.comment_id }}
         shell: bash
         run: |
@@ -248,7 +246,7 @@ jobs:
 
       - name: Publish implementation plan review comment (pre-gate)
         env:
-          GH_TOKEN: ${{ secrets.github_token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           RUN_KEY: ${{ inputs.run_key }}
           REVIEW_BODY: ${{ steps.openai-plan-review.outputs.review_body }}

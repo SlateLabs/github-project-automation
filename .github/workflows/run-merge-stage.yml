@@ -23,8 +23,6 @@ on:
         type: string
         default: ''
     secrets:
-      github_token:
-        required: true
       openai_api_key:
         required: true
       orchestration_app_private_key:
@@ -58,7 +56,7 @@ jobs:
       - name: Sync feature branch with main
         id: merge-sync
         env:
-          GH_TOKEN: ${{ steps.merge-sync-token.outputs.token || secrets.github_token }}
+          GH_TOKEN: ${{ steps.merge-sync-token.outputs.token || secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REPO: ${{ github.repository }}
         shell: bash
@@ -141,7 +139,7 @@ jobs:
         if: steps.merge-sync.outputs.sync_result == 'conflict'
         id: merge-conflict-resolution
         env:
-          GH_TOKEN: ${{ steps.merge-sync-token.outputs.token || secrets.github_token }}
+          GH_TOKEN: ${{ steps.merge-sync-token.outputs.token || secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           BRANCH_NAME: ${{ steps.merge-sync.outputs.branch_name }}
         shell: bash
