@@ -1,0 +1,155 @@
+name: Dependabot Auto-Merge (Reusable)
+
+on:
+  workflow_call:
+    inputs:
+      allow-minor:
+        description: "Allow auto-merging semver-minor updates in addition to patch and security updates"
+        required: false
+        type: boolean
+        default: true
+      merge-method:
+        description: "Merge strategy: squash, merge, or rebase"
+        required: false
+        type: string
+        default: "squash"
+      wait-timeout-seconds:
+        description: "Max seconds to wait for CI checks when branch protection auto-merge is not active"
+        required: false
+        type: number
+        default: 900
+
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+  statuses: read
+
+concurrency:
+  group: dependabot-auto-merge-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  auto-merge:
+    name: Dependabot auto-merge
+    runs-on: ubuntu-latest
+    if: github.actor == 'dependabot[bot]'
+    timeout-minutes: 20
+    steps:
+      - name: Fetch Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@v2
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Auto-merge eligible Dependabot PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+          ALERT_STATE: ${{ steps.metadata.outputs.alert-state }}
+          ALLOW_MINOR: ${{ inputs.allow-minor }}
+          MERGE_METHOD: ${{ inputs.merge-method }}
+          WAIT_TIMEOUT: ${{ inputs.wait-timeout-seconds }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          case "$MERGE_METHOD" in
+            squash|merge|rebase) ;;
+            *)
+              echo "::error::Invalid merge-method: $MERGE_METHOD (expected squash, merge, or rebase)"
+              exit 1
+              ;;
+          esac
+
+          eligible=false
+          if [[ "$UPDATE_TYPE" == "version-update:semver-patch" ]]; then
+            eligible=true
+          elif [[ "$ALLOW_MINOR" == "true" && "$UPDATE_TYPE" == "version-update:semver-minor" ]]; then
+            eligible=true
+          elif [[ -n "$ALERT_STATE" && "$UPDATE_TYPE" != "version-update:semver-major" ]]; then
+            eligible=true
+          fi
+
+          if [[ "$eligible" != "true" ]]; then
+            echo "::notice::Skipping auto-merge for update-type='${UPDATE_TYPE}' (alert-state='${ALERT_STATE}')."
+            exit 0
+          fi
+
+          pr_state="$(gh pr view "$PR_URL" --json state --jq .state)"
+          if [[ "$pr_state" != "OPEN" ]]; then
+            echo "::notice::PR is already ${pr_state}; nothing to do."
+            exit 0
+          fi
+
+          # Prefer GitHub's native auto-merge when branch protection / required checks are active.
+          merge_err="$(mktemp)"
+          if gh pr merge --auto "--${MERGE_METHOD}" --delete-branch --match-head-commit "$HEAD_SHA" "$PR_URL" 2>"$merge_err"; then
+            rm -f "$merge_err"
+            echo "Enabled GitHub auto-merge (${MERGE_METHOD}) on ${PR_URL}."
+            exit 0
+          fi
+
+          err_text="$(cat "$merge_err")"
+          rm -f "$merge_err"
+          echo "Native --auto merge did not apply (${err_text}); waiting for CI checks on ${HEAD_SHA}."
+
+          # Wait for pull_request CI check runs on this exact head commit before merging.
+          sleep 20
+          elapsed=20
+          poll_interval=15
+          no_checks_grace=75
+
+          while (( elapsed <= WAIT_TIMEOUT )); do
+            pr_state="$(gh pr view "$PR_URL" --json state --jq .state)"
+            if [[ "$pr_state" != "OPEN" ]]; then
+              echo "::notice::PR is already ${pr_state}; exiting."
+              exit 0
+            fi
+
+            checks_json="$(gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs?per_page=100")"
+            status_json="$(gh api "repos/${REPO}/commits/${HEAD_SHA}/status")"
+
+            # Filter out auto-merge check runs so we never wait on ourselves or another auto-merge job.
+            eval "$(jq -r '
+              (.check_runs // [] | map(select((.name | ascii_downcase | contains("auto-merge")) | not))) as $runs |
+              "total_checks=\($runs | length)\n" +
+              "pending_checks=\($runs | map(select(.status != "completed")) | length)\n" +
+              "failed_checks=\($runs | map(select(.status == "completed" and (.conclusion | IN("success", "neutral", "skipped") | not))) | length)\n" +
+              "passed_checks=\($runs | map(select(.status == "completed" and .conclusion == "success")) | length)"
+            ' <<<"$checks_json")"
+
+            status_total="$(jq -r '.total_count // 0' <<<"$status_json")"
+            status_state="$(jq -r '.state // "pending"' <<<"$status_json")"
+
+            echo "Checks at ${elapsed}s: total=${total_checks} pending=${pending_checks} passed=${passed_checks} failed=${failed_checks} | statuses: total=${status_total} state=${status_state}"
+
+            if (( failed_checks > 0 )) || [[ "$status_state" == "failure" || "$status_state" == "error" ]]; then
+              echo "::notice::One or more CI checks failed; leaving Dependabot PR open."
+              exit 0
+            fi
+
+            if (( total_checks == 0 && status_total == 0 )); then
+              if (( elapsed >= no_checks_grace )); then
+                echo "::notice::No CI check runs detected for ${HEAD_SHA}; refusing to auto-merge without test verification."
+                exit 0
+              fi
+            elif (( pending_checks == 0 )) && [[ "$status_total" == "0" || "$status_state" == "success" ]]; then
+              if (( passed_checks > 0 )) || [[ "$status_total" != "0" && "$status_state" == "success" ]]; then
+                echo "All CI checks passed on ${HEAD_SHA}; merging ${PR_URL} (${MERGE_METHOD})."
+                gh pr merge "--${MERGE_METHOD}" --delete-branch --match-head-commit "$HEAD_SHA" "$PR_URL"
+                exit 0
+              else
+                echo "::notice::All check runs were skipped/neutral with no passing test check; leaving PR open for safety."
+                exit 0
+              fi
+            fi
+
+            sleep "$poll_interval"
+            elapsed=$((elapsed + poll_interval))
+          done
+
+          echo "::warning::Timed out after ${WAIT_TIMEOUT}s waiting for CI checks on ${HEAD_SHA}; leaving PR open."
