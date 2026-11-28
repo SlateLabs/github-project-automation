@@ -71,7 +71,7 @@ jobs:
       issue_body: ${{ steps.eligibility.outputs.issue_body }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -590,7 +590,7 @@ jobs:
       state_valid: ${{ steps.state-check.outputs.state_valid }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # Clarification, closeout preparation, execution, and agent-review now run
       # in reusable workflows before this gate job so the orchestrator stays
@@ -1012,7 +1012,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Query run history
         id: run-history
